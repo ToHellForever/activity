@@ -1,4 +1,5 @@
 from datetime import timedelta
+from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -88,3 +89,42 @@ class VisitorOrderPaginationTests(TestCase):
         self.assertContains(first_page, "page=2")
         self.assertEqual(second_page.status_code, 200)
         self.assertEqual(second_page.content.count(b'class="card ticket-card"'), 1)
+
+    def test_ticket_displays_original_purchase_price_after_admin_price_change(self):
+        event = Event.objects.create(
+            organizer=self.partner,
+            title="Платное мероприятие",
+            description="Тестовое мероприятие",
+            date_time=timezone.now() + timedelta(days=1),
+            status="active",
+        )
+        ticket = Ticket.objects.create(
+            event=event,
+            name="Билет",
+            price=1,
+            available_quantity=0,
+        )
+        order = Order.objects.create(
+            ticket=ticket,
+            participant_data={"email": self.visitor.email},
+            total_price=Decimal("1.00"),
+            quantity=1,
+            payment_status="succeeded",
+            is_paid=True,
+        )
+        ticket.price = Decimal("3.00")
+        ticket.save(update_fields=["price"])
+
+        dashboard_response = self.client.get(reverse("visitor:dashboard"))
+
+        self.assertEqual(dashboard_response.status_code, 200)
+        self.assertEqual(
+            dashboard_response.context["ticket_items"][0]["price"],
+            Decimal("1.00"),
+        )
+
+        display_response = self.client.get(
+            reverse("visitor:display_ticket", args=[order.pk])
+        )
+        self.assertEqual(display_response.status_code, 200)
+        self.assertContains(display_response, "Итого: 1 ₽")

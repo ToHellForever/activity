@@ -17,6 +17,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import Event, Order, OrderTicket, RobokassaPayment, RobokassaRefund, Ticket
+from partner_app.models import PartnerProfile
 from core.tasks import (
     check_robokassa_refunds,
     check_reserved_tickets,
@@ -39,10 +40,13 @@ from payment.robokassa import (
     ROBOKASSA_PASSWORD1="password-one",
     ROBOKASSA_PASSWORD2="password-two",
     ROBOKASSA_PASSWORD3="password-three",
+    ROBOKASSA_TEST_MERCHANT_LOGIN="test-shop",
+    ROBOKASSA_TEST_PASSWORD1="password-one",
+    ROBOKASSA_TEST_PASSWORD2="password-two",
     ROBOKASSA_HASH_ALGORITHM="MD5",
     ROBOKASSA_TEST_MODE=True,
     ROBOKASSA_SNO="usn_income",
-    ROBOKASSA_TICKET_TAX="vat10",
+    ROBOKASSA_TICKET_TAX="vat0",
 )
 class RobokassaIntegrationTests(SimpleTestCase):
     def test_payment_url_contains_amount_invoice_and_valid_signature(self):
@@ -55,6 +59,23 @@ class RobokassaIntegrationTests(SimpleTestCase):
         self.assertEqual(params["IsTest"], ["1"])
         expected = hashlib.md5(
             b"test-shop:125.50:42:password-one"
+        ).hexdigest().upper()
+        self.assertEqual(params["SignatureValue"], [expected])
+
+    @override_settings(
+        ROBOKASSA_MERCHANT_LOGIN="live-shop",
+        ROBOKASSA_PASSWORD1="live-password",
+        ROBOKASSA_TEST_MERCHANT_LOGIN="test-shop",
+        ROBOKASSA_TEST_PASSWORD1="test-password",
+    )
+    def test_test_mode_uses_test_credentials(self):
+        url = build_payment_url(42, "5.00", "Event ticket")
+        params = parse_qs(urlparse(url).query)
+
+        self.assertEqual(params["MerchantLogin"], ["test-shop"])
+        self.assertEqual(params["IsTest"], ["1"])
+        expected = hashlib.md5(
+            b"test-shop:5.00:42:test-password"
         ).hexdigest().upper()
         self.assertEqual(params["SignatureValue"], [expected])
 
@@ -104,16 +125,63 @@ class RobokassaIntegrationTests(SimpleTestCase):
             pk=7,
             quantity=2,
             total_price="246.00",
-            ticket=SimpleNamespace(name="Конференция"),
+            ticket=SimpleNamespace(
+                name="Конференция",
+                event=SimpleNamespace(
+                    organizer=SimpleNamespace(
+                        partner_profile=SimpleNamespace(
+                            company_name="ООО Организатор",
+                            short_name="",
+                            inn="1234567890",
+                            phone="+79990000000",
+                        )
+                    )
+                ),
+            ),
         )
 
         receipt, order_items = build_receipt([order])
 
         self.assertEqual(receipt["sno"], "usn_income")
-        self.assertEqual(receipt["items"][0]["tax"], "vat10")
+        self.assertEqual(receipt["items"][0]["tax"], "vat0")
+        self.assertEqual(
+            receipt["items"][0]["agent_info"],
+            {"type": "attorney"},
+        )
+        self.assertEqual(
+            receipt["items"][0]["supplier_info"],
+            {
+                "name": "ООО Организатор",
+                "inn": "1234567890",
+                "phones": ["+79990000000"],
+            },
+        )
         self.assertEqual(receipt["items"][0]["quantity"], 2)
         self.assertEqual(receipt["items"][0]["cost"], 123.0)
         self.assertEqual(order_items["7"], receipt["items"][0])
+
+    def test_build_receipt_rejects_missing_supplier_data(self):
+        order = SimpleNamespace(
+            pk=7,
+            quantity=1,
+            total_price="5.00",
+            ticket=SimpleNamespace(
+                name="Билет",
+                event=SimpleNamespace(
+                    organizer=SimpleNamespace(
+                        partner_profile=SimpleNamespace(
+                            company_name="Организатор",
+                            short_name="",
+                            inn="1234567890",
+                            phone="",
+                        )
+                    )
+                ),
+            ),
+        )
+
+        with self.assertRaisesMessage(ValueError, "телефон"):
+            build_receipt([order])
 
     def test_refund_jwt_uses_password3_hs256_signature(self):
         token = _make_refund_jwt({"OpKey": "operation-key", "RefundSum": 10.0})
@@ -190,6 +258,21 @@ class RobokassaIntegrationTests(SimpleTestCase):
         self.assertTrue(verify_result_signature(params))
         params["OutSum"] = "125.51"
         self.assertFalse(verify_result_signature(params))
+
+    @override_settings(
+        ROBOKASSA_PASSWORD2="live-password",
+        ROBOKASSA_TEST_PASSWORD2="test-password",
+    )
+    def test_result_signature_uses_test_password_in_test_mode(self):
+        params = {
+            "OutSum": "5.00",
+            "InvId": "42",
+            "SignatureValue": hashlib.md5(
+                b"5.00:42:test-password"
+            ).hexdigest(),
+        }
+
+        self.assertTrue(verify_result_signature(params))
 
 
 @override_settings(
@@ -303,6 +386,26 @@ class RobokassaBulkRefundTests(TestCase):
         self.assertEqual(Ticket.objects.get(pk=self.ticket_a.pk).available_quantity, 1)
         self.assertEqual(Ticket.objects.get(pk=self.ticket_b.pk).available_quantity, 2)
 
+    @patch("payment.views.create_refund", return_value={"requestId": "refund-123"})
+    def test_refund_uses_purchase_price_after_ticket_price_changes(
+        self,
+        mocked_create_refund,
+    ):
+        self.ticket_a.price = Decimal("3.00")
+        self.ticket_a.save(update_fields=["price"])
+
+        response = self.client.post(
+            reverse(
+                "visitor:refund_ticket",
+                args=[self.order_a.pk, self.order_a.tickets.first().pk],
+            )
+        )
+
+        self.assertEqual(response.status_code, 202)
+        _, amount, items = mocked_create_refund.call_args.args
+        self.assertEqual(amount, Decimal("10.00"))
+        self.assertEqual(items[0]["Cost"], 10.0)
+
     @patch(
         "payment.views.create_refund",
         side_effect=RefundRejectedError("Robokassa отклонила возврат (HTTP 400)"),
@@ -339,11 +442,14 @@ class RobokassaBulkRefundTests(TestCase):
 @override_settings(
     ROBOKASSA_MERCHANT_LOGIN="test-shop",
     ROBOKASSA_PASSWORD1="password-one",
+    ROBOKASSA_TEST_MERCHANT_LOGIN="test-shop",
+    ROBOKASSA_TEST_PASSWORD1="password-one",
     ROBOKASSA_TEST_MODE=True,
     ROBOKASSA_PASSWORD2="password-two",
+    ROBOKASSA_TEST_PASSWORD2="password-two",
     ROBOKASSA_HASH_ALGORITHM="MD5",
     ROBOKASSA_SNO="usn_income",
-    ROBOKASSA_TICKET_TAX="vat10",
+    ROBOKASSA_TICKET_TAX="vat0",
 )
 class TicketPurchaseFlowTests(TestCase):
     def setUp(self):
@@ -351,6 +457,12 @@ class TicketPurchaseFlowTests(TestCase):
             username="purchase-buyer",
             email="purchase@example.com",
             password="password",
+        )
+        PartnerProfile.objects.create(
+            user=self.user,
+            company_name="ООО Организатор",
+            inn="1234567890",
+            phone="+79990000000",
         )
         self.event = Event.objects.create(
             organizer=self.user,
@@ -408,6 +520,19 @@ class TicketPurchaseFlowTests(TestCase):
         self.assertEqual(Order.objects.count(), 0)
         other_ticket.refresh_from_db()
         self.assertEqual(other_ticket.available_quantity, 2)
+
+    def test_bulk_purchase_reports_missing_supplier_details(self):
+        PartnerProfile.objects.filter(user=self.user).delete()
+
+        response = self._bulk_buy(
+            self.event,
+            [{"id": self.ticket.pk, "quantity": 1}],
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("не заполнены реквизиты поставщика", response.json()["error"])
+        self.ticket.refresh_from_db()
+        self.assertEqual(self.ticket.available_quantity, 4)
 
     def test_bulk_purchase_creates_one_invoice_for_multiple_ticket_types(self):
         vip_ticket = Ticket.objects.create(
@@ -778,6 +903,7 @@ class TicketPurchaseFlowTests(TestCase):
 @override_settings(
     ROBOKASSA_TEST_MODE=True,
     ROBOKASSA_PASSWORD2="password-two",
+    ROBOKASSA_TEST_PASSWORD2="password-two",
     ROBOKASSA_HASH_ALGORITHM="MD5",
 )
 class UnpaidRobokassaOrderExpiryTests(TestCase):

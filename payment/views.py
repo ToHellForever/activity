@@ -33,6 +33,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 import json
 from .robokassa import (
+    MissingSupplierInfoError,
     RefundRejectedError,
     build_payment_url,
     build_receipt,
@@ -700,6 +701,24 @@ def bulk_buy_tickets(request, event_id):
                 f"Билеты на мероприятие {event.title}",
                 email,
             )
+        except MissingSupplierInfoError as exc:
+            logger.warning(
+                '[bulk_buy] Не заполнены реквизиты поставщика: %s',
+                exc,
+            )
+            for paid_order in paid_orders:
+                cancel_unpaid_order(paid_order.pk)
+            if free_orders:
+                return JsonResponse({
+                    'success': True,
+                    'message': (
+                        f'Бесплатные билеты оформлены. {exc} '
+                        'Платная бронь отменена.'
+                    ),
+                    'order_ids': [order.pk for order in free_orders],
+                    'free_tickets_count': total_free,
+                })
+            return JsonResponse({'error': str(exc)}, status=400)
         except Exception:
             logger.exception(
                 '[bulk_buy] Не удалось создать Robokassa-платёж для заказов %s',
@@ -1012,6 +1031,14 @@ def create_payment(request, ticket_id):
                 f"Билет на мероприятие {ticket.event.title}",
                 participant_data["email"],
             )
+        except MissingSupplierInfoError as exc:
+            logger.warning(
+                "[create_payment] Не заполнены реквизиты поставщика для заказа #%s: %s",
+                order.pk,
+                exc,
+            )
+            cancel_unpaid_order(order.pk)
+            return _buy_ticket_error(request, ticket, str(exc))
         except Exception:
             logger.exception(
                 "[create_payment] Не удалось создать платёж для заказа #%s",

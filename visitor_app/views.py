@@ -26,8 +26,16 @@ import json
 import base64
 import qrcode
 import io
+from decimal import Decimal
 
 logger = logging.getLogger(__name__)
+
+
+def _order_ticket_unit_price(order):
+    if not order.quantity:
+        return Decimal("0.00")
+    return (order.total_price / order.quantity).quantize(Decimal("0.01"))
+
 
 @login_required
 def visitor_dashboard(request):
@@ -69,6 +77,7 @@ def visitor_dashboard(request):
     for order in orders_page:
         event = order.ticket.event
         tickets = list(order.tickets.all())
+        purchase_price = _order_ticket_unit_price(order)
 
         if tickets:
             for ot in tickets:
@@ -80,6 +89,7 @@ def visitor_dashboard(request):
                     "event": event,
                     "ticket": order.ticket,
                     "participant_data": order.participant_data,
+                    "price": purchase_price,
                 }
                 ticket_items.append(item)
         else:
@@ -90,6 +100,7 @@ def visitor_dashboard(request):
                     "event": event,
                     "ticket": order.ticket,
                     "participant_data": order.participant_data,
+                    "price": purchase_price,
                 })
 
     # Получаем активную подписку пользователя
@@ -144,6 +155,7 @@ def visitor_order_history(request):
     for order in orders_page:
         event = order.ticket.event
         tickets = list(order.tickets.all())
+        purchase_price = _order_ticket_unit_price(order)
         if tickets:
             for order_ticket in tickets:
                 if (
@@ -159,6 +171,7 @@ def visitor_order_history(request):
                     "event": event,
                     "ticket": order.ticket,
                     "participant_data": order.participant_data,
+                    "price": purchase_price,
                 })
         else:
             for _ in range(order.quantity):
@@ -168,6 +181,7 @@ def visitor_order_history(request):
                     "event": event,
                     "ticket": order.ticket,
                     "participant_data": order.participant_data,
+                    "price": purchase_price,
                 })
 
     context = {
@@ -415,7 +429,7 @@ def display_ticket(request, order_id):
         "ticket": order.ticket,
         "participant_name": participant.get("name") or "Участник",
         "email": participant.get("email") or "",
-        "price": order.ticket.price,
+        "price": order.total_price,
         "place": place,
         "organizer": organizer,
         "qr_codes": qr_codes,

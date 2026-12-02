@@ -11,7 +11,7 @@ from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
-from django.core.exceptions import ImproperlyConfigured
+from django.core.exceptions import ImproperlyConfigured, ObjectDoesNotExist
 from django.utils import timezone
 
 
@@ -27,11 +27,22 @@ class RefundRejectedError(RuntimeError):
     """Robokassa explicitly rejected a refund request."""
 
 
+class MissingSupplierInfoError(ValueError):
+    """The event organizer lacks required fiscal supplier details."""
+
+
 def _setting(name):
     value = getattr(settings, name, None)
     if not value:
         raise ImproperlyConfigured(f"Не задана настройка {name}")
     return value
+
+
+def _credential_setting(live_name, test_name):
+    setting_name = (
+        test_name if getattr(settings, "ROBOKASSA_TEST_MODE", False) else live_name
+    )
+    return _setting(setting_name)
 
 
 def _digest(value):
@@ -64,8 +75,14 @@ def build_payment_url(
     receipt=None,
     expiration_date=None,
 ):
-    merchant_login = _setting("ROBOKASSA_MERCHANT_LOGIN")
-    password1 = _setting("ROBOKASSA_PASSWORD1")
+    merchant_login = _credential_setting(
+        "ROBOKASSA_MERCHANT_LOGIN",
+        "ROBOKASSA_TEST_MERCHANT_LOGIN",
+    )
+    password1 = _credential_setting(
+        "ROBOKASSA_PASSWORD1",
+        "ROBOKASSA_TEST_PASSWORD1",
+    )
     amount_string = _amount_string(amount)
     inv_id = int(inv_id)
     if inv_id <= 0:
@@ -107,8 +124,37 @@ def build_receipt(orders):
     """Build the Robokassa receipt for the supplied orders."""
     items = []
     order_items = {}
-    tax = getattr(settings, "ROBOKASSA_TICKET_TAX", "vat10")
+    tax = getattr(settings, "ROBOKASSA_TICKET_TAX", "vat0")
     for order in orders:
+        organizer = order.ticket.event.organizer
+        try:
+            profile = organizer.partner_profile
+        except ObjectDoesNotExist as exc:
+            raise MissingSupplierInfoError(
+                f"У организатора мероприятия для заказа #{order.pk} "
+                "не заполнены реквизиты поставщика."
+            ) from exc
+
+        supplier_name = (profile.company_name or profile.short_name or "").strip()
+        supplier_inn = (profile.inn or "").strip()
+        supplier_phone = (profile.phone or "").strip()
+        missing_supplier_fields = [
+            label
+            for label, value in (
+                ("наименование", supplier_name),
+                ("ИНН", supplier_inn),
+                ("телефон", supplier_phone),
+            )
+            if not value
+        ]
+        if missing_supplier_fields:
+            raise MissingSupplierInfoError(
+                f"У организатора мероприятия для заказа #{order.pk} "
+                "не заполнены данные поставщика: "
+                + ", ".join(missing_supplier_fields)
+                + "."
+            )
+
         quantity = int(order.quantity)
         if quantity <= 0:
             raise ValueError("Количество билетов в заказе должно быть больше нуля")
@@ -127,6 +173,12 @@ def build_receipt(orders):
             "payment_method": "full_payment",
             "payment_object": "service",
             "tax": tax,
+            "agent_info": {"type": "attorney"},
+            "supplier_info": {
+                "name": supplier_name,
+                "inn": supplier_inn,
+                "phones": [supplier_phone],
+            },
         }
         items.append(item)
         order_items[str(order.pk)] = item
@@ -217,7 +269,10 @@ def verify_result_signature(params):
     if not out_sum or not inv_id or not signature:
         return False
 
-    password2 = _setting("ROBOKASSA_PASSWORD2")
+    password2 = _credential_setting(
+        "ROBOKASSA_PASSWORD2",
+        "ROBOKASSA_TEST_PASSWORD2",
+    )
     user_params = sorted(
         (key, value)
         for key, value in params.items()
@@ -229,8 +284,14 @@ def verify_result_signature(params):
 
 
 def get_operation_details(inv_id):
-    merchant_login = _setting("ROBOKASSA_MERCHANT_LOGIN")
-    password2 = _setting("ROBOKASSA_PASSWORD2")
+    merchant_login = _credential_setting(
+        "ROBOKASSA_MERCHANT_LOGIN",
+        "ROBOKASSA_TEST_MERCHANT_LOGIN",
+    )
+    password2 = _credential_setting(
+        "ROBOKASSA_PASSWORD2",
+        "ROBOKASSA_TEST_PASSWORD2",
+    )
     inv_id = str(int(inv_id))
     signature = _digest(f"{merchant_login}:{inv_id}:{password2}")
     query = urlencode({
