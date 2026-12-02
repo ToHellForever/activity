@@ -6,7 +6,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import Event, Order, Ticket
+from core.models import Event, Order, OrderTicket, Ticket
 
 
 class VisitorOrderPaginationTests(TestCase):
@@ -128,3 +128,45 @@ class VisitorOrderPaginationTests(TestCase):
         )
         self.assertEqual(display_response.status_code, 200)
         self.assertContains(display_response, "Итого: 1 ₽")
+
+    def test_dashboard_hides_refund_button_after_event_refund_deadline(self):
+        event = Event.objects.create(
+            organizer=self.partner,
+            title="Мероприятие с закрытым возвратом",
+            description="Тестовое мероприятие",
+            date_time=timezone.now() + timedelta(hours=49),
+            refund_deadline_hours=48,
+            status="active",
+        )
+        ticket = Ticket.objects.create(
+            event=event,
+            name="Билет",
+            price=10,
+            available_quantity=0,
+        )
+        order = Order.objects.create(
+            ticket=ticket,
+            participant_data={"email": self.visitor.email},
+            total_price=10,
+            quantity=1,
+            payment_status="succeeded",
+            is_paid=True,
+        )
+        if not order.tickets.exists():
+            OrderTicket.objects.create(order=order)
+        refund_url = reverse(
+            "visitor:refund_ticket",
+            args=[order.pk, order.tickets.first().pk],
+        )
+
+        response = self.client.get(reverse("visitor:dashboard"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, refund_url)
+
+        event.date_time = timezone.now() + timedelta(hours=47)
+        event.save(update_fields=["date_time"])
+        response = self.client.get(reverse("visitor:dashboard"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, refund_url)

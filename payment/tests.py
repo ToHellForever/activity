@@ -406,6 +406,31 @@ class RobokassaBulkRefundTests(TestCase):
         self.assertEqual(amount, Decimal("10.00"))
         self.assertEqual(items[0]["Cost"], 10.0)
 
+    @patch("payment.views.create_refund", return_value={"requestId": "refund-123"})
+    def test_refund_is_rejected_after_event_refund_deadline(
+        self,
+        mocked_create_refund,
+    ):
+        self.event.refund_deadline_hours = 24
+        self.event.date_time = timezone.now() + timedelta(hours=23)
+        self.event.save(update_fields=["refund_deadline_hours", "date_time"])
+
+        response = self.client.post(
+            reverse(
+                "visitor:refund_ticket",
+                args=[self.order_a.pk, self.order_a.tickets.first().pk],
+            )
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertContains(
+            response,
+            "не позднее чем за 24 часа",
+            status_code=400,
+        )
+        mocked_create_refund.assert_not_called()
+        self.assertFalse(RobokassaRefund.objects.exists())
+
     @patch(
         "payment.views.create_refund",
         side_effect=RefundRejectedError("Robokassa отклонила возврат (HTTP 400)"),

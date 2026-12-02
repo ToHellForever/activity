@@ -1075,7 +1075,10 @@ def refund_ticket(request, order_id, order_ticket_id=None):
     """
     try:
         logger.info("[refund] Начало возврата: order_id=%s, order_ticket_id=%s", order_id, order_ticket_id)
-        order = get_object_or_404(Order, id=order_id)
+        order = get_object_or_404(
+            Order.objects.select_related("ticket__event"),
+            id=order_id,
+        )
         refund_all_payment = request.POST.get("refund_scope") == "whole_payment"
         participant_email = (order.participant_data or {}).get("email", "")
         if not participant_email or participant_email.casefold() != (request.user.email or "").casefold():
@@ -1090,6 +1093,20 @@ def refund_ticket(request, order_id, order_ticket_id=None):
                 request,
                 "/payment/refund_error.html",
                 {"error": "Заказ не оплачен или билет не был оплачен"},
+            )
+
+        now = timezone.now()
+        if now >= order.ticket.event.get_refund_deadline():
+            return render(
+                request,
+                "payment/refund_error.html",
+                {
+                    "error": (
+                        "Срок возврата истёк. Билет можно вернуть не позднее чем за "
+                        f"{order.ticket.event.refund_deadline_hours} часов до начала мероприятия."
+                    )
+                },
+                status=400,
             )
 
         # === ДЛЯ БЕСПЛАТНЫХ БИЛЕТОВ — ВОЗВРАТ БЕЗ ПРОВАЙДЕРА ===
@@ -1201,6 +1218,29 @@ def refund_ticket(request, order_id, order_ticket_id=None):
                     {"error": "Заказ не связан с этим платежом."},
                     status=409,
                 )
+
+            if refund_all_payment:
+                expired_order = next(
+                    (
+                        payment_order
+                        for payment_order in payment_orders
+                        if now >= payment_order.ticket.event.get_refund_deadline()
+                    ),
+                    None,
+                )
+                if expired_order is not None:
+                    return render(
+                        request,
+                        "payment/refund_error.html",
+                        {
+                            "error": (
+                                "Срок возврата истёк. Билет можно вернуть не позднее чем за "
+                                f"{expired_order.ticket.event.refund_deadline_hours} "
+                                "часов до начала мероприятия."
+                            )
+                        },
+                        status=400,
+                    )
 
             all_payment_orders = payment_orders
             if refund_all_payment:

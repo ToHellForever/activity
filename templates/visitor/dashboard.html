@@ -24,7 +24,7 @@
                         <div class="col-md-4 mb-4">
                             <div class="card ticket-card">
                                 <!-- Кнопка возврата в правом верхнем углу -->
-                                {% if order.is_paid and event.date_time > now and ot %}
+                                {% if order.is_paid and event.get_refund_deadline > now and ot %}
                                     <button type="button" class="refund-corner-btn js-refund-options"
                                             data-ticket-url="{% url 'visitor:refund_ticket' order.id ot.id %}"
                                             title="Возврат билета №{{ ot.ticket_number }}">Вернуть</button>
