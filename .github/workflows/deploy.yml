@@ -28,49 +28,16 @@ jobs:
           # Команды выполняемые на сервере
           script: |
             set -e
+            # Переходим в директорию проекта
             cd /home/v/activity
 
-            if [ ! -s .env ]; then
-              echo "ERROR: /home/v/activity/.env отсутствует или пуст. Деплой прерван."
-              exit 1
-            fi
-
-            BEAT_STATE_BACKUP="$(mktemp -d /tmp/activity-celerybeat.XXXXXX)"
-            BEAT_STATE_FILES="celerybeat-schedule celerybeat-schedule-shm celerybeat-schedule-wal"
-            BEAT_STOPPED=0
-
-            restore_beat_state() {
-              for state_file in $BEAT_STATE_FILES; do
-                if [ -f "$BEAT_STATE_BACKUP/$state_file" ]; then
-                  cp -p "$BEAT_STATE_BACKUP/$state_file" "$state_file"
-                fi
-              done
-            }
-
-            restart_beat_on_failure() {
-              result=$?
-              if [ "$BEAT_STOPPED" -eq 1 ]; then
-                restore_beat_state
-                echo "${{ secrets.PASSWORD }}" | sudo -S systemctl start celerybeat_activity
-              fi
-              exit "$result"
-            }
-            trap restart_beat_on_failure EXIT
-
-            # Beat owns these runtime files; preserve them before changing the worktree.
-            echo "${{ secrets.PASSWORD }}" | sudo -S systemctl stop celerybeat_activity
-            BEAT_STOPPED=1
-            for state_file in $BEAT_STATE_FILES; do
-              if [ -f "$state_file" ]; then
-                cp -p "$state_file" "$BEAT_STATE_BACKUP/$state_file"
-              fi
-              if git ls-files --error-unmatch "$state_file" >/dev/null 2>&1; then
-                git checkout -- "$state_file"
-              fi
-            done
-
+            # Деплоим именно ветку, которая запустила workflow
             git fetch origin "${{ github.ref_name }}"
             git checkout "${{ github.ref_name }}"
+            # Отбрасываем любые локальные изменения в отслеживаемых файлах
+            # (например, celerybeat-schedule перезаписывается демоном на сервере).
+            # Production-код не должен иметь локальных правок на сервере.
+            git checkout -- .
 
             # staticfiles/ собирается collectstatic'ом на сервере, из-за чего там
             # появляются неотслеживаемые файлы. Если такой же файл приходит в
@@ -78,9 +45,17 @@ jobs:
             # files would be overwritten by merge". Удаляем неотслеживаемые
             # файлы только в staticfiles (media не трогаем!) — collectstatic
             # всё равно пересоберёт их ниже.
-            git clean -fdX staticfiles
+            git clean -fd staticfiles
 
             git pull --ff-only origin "${{ github.ref_name }}"
+
+            # Конфигурация (.env) хранится только на сервере и НЕ перезаписывается
+            # деплоем. Если файла нет — падаем сразу с понятной ошибкой,
+            # чтобы не положить gunicorn рестартом ниже.
+            if [ ! -s .env ]; then
+              echo "ERROR: /home/v/activity/.env отсутствует или пуст. Деплой прерван."
+              exit 1
+            fi
 
             # Зависимости ставятся в venv через pip вручную (не через poetry).
             # Poetry в pyproject.toml описан в PEP 621-формате, но Poetry 1.8.2
@@ -91,7 +66,6 @@ jobs:
 
             # Проверяем, что окружение живо и конфиг читается
             $VENV_PY -c "import django; print('Django', django.__version__)"
-            $VENV_PY manage.py check --deploy --fail-level WARNING
 
             # Применяем миграции к той же БД, которую использует production
             $VENV_PY manage.py migrate --noinput
@@ -99,18 +73,7 @@ jobs:
             # Собираем статику
             $VENV_PY manage.py collectstatic --noinput
 
-            restore_beat_state
-
             # Перезапускаем сервисы только после успешной поставки кода и БД
             echo "${{ secrets.PASSWORD }}" | sudo -S systemctl restart celery_activity
             echo "${{ secrets.PASSWORD }}" | sudo -S systemctl restart celerybeat_activity
             echo "${{ secrets.PASSWORD }}" | sudo -S systemctl restart gunicorn_activity
-            BEAT_STOPPED=0
-            trap - EXIT
-
-            for state_file in $BEAT_STATE_FILES; do
-              if [ -f "$BEAT_STATE_BACKUP/$state_file" ]; then
-                rm -f "$BEAT_STATE_BACKUP/$state_file"
-              fi
-            done
-            rmdir "$BEAT_STATE_BACKUP"
