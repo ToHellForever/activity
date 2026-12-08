@@ -20,6 +20,7 @@ from partner_app.tasks import (
     generate_monthly_agent_reports,
 )
 from partner_app.utils import collect_agent_report_data
+from partner_app.views.finances import get_partner_revenue_and_commission
 
 
 class AgentReportTestCase(TestCase):
@@ -81,8 +82,8 @@ class AgentReportTestCase(TestCase):
     def test_report_calculation_matches_tz_example(self):
         """
         Расчёт по примеру из ТЗ:
-        Стандарт 70×1000 + VIP 10×3000 = 100 000 валовая,
-        возврат VIP 1×3000, чистая 97 000, агент 9 700, принципалу 87 300.
+        Стандарт 70×1000 + VIP 11×3000 = 103 000 валовая,
+        возврат VIP 1×3000, чистая 100 000, агент 10 000, принципалу 90 000.
         """
         self._make_order(self.standard, 70, months_ago=1)
         self._make_order(self.vip, 10, months_ago=1)
@@ -95,13 +96,13 @@ class AgentReportTestCase(TestCase):
         data = collect_agent_report_data(self.partner, year, month)
 
         self.assertEqual(
-            Decimal(data["gross_revenue"]), Decimal("100000.00")
+            Decimal(data["gross_revenue"]), Decimal("103000.00")
         )
         self.assertEqual(Decimal(data["refunds_total"]), Decimal("3000.00"))
-        self.assertEqual(Decimal(data["net_revenue"]), Decimal("97000.00"))
-        self.assertEqual(Decimal(data["agent_fee"]), Decimal("9700.00"))
+        self.assertEqual(Decimal(data["net_revenue"]), Decimal("100000.00"))
+        self.assertEqual(Decimal(data["agent_fee"]), Decimal("10000.00"))
         self.assertEqual(
-            Decimal(data["payable_to_principal"]), Decimal("87300.00")
+            Decimal(data["payable_to_principal"]), Decimal("90000.00")
         )
         # Категории продаж: Стандарт 70 шт., VIP 10 шт.
         sales = {r["name"]: r for r in data["sales_rows"]}
@@ -115,8 +116,10 @@ class AgentReportTestCase(TestCase):
         self.assertEqual(data["receipts_count"], 3)
 
     def test_partial_refund_excluded_from_sales(self):
-        """Поштучно возвращённый билет вычитается из продаж и попадает в возвраты."""
+        """Частичный возврат сохраняет цену покупки даже после изменения цены."""
         self._make_order(self.vip, 3, months_ago=1)
+        self.vip.price = Decimal("6000.00")
+        self.vip.save(update_fields=["price"])
         # Возвращаем один билет из трёх
         ot = OrderTicket.objects.first()
         ot.is_refunded = True
@@ -127,9 +130,13 @@ class AgentReportTestCase(TestCase):
 
         data = collect_agent_report_data(self.partner, year, month)
         self.assertEqual(data["sales_rows"][0]["quantity"], 2)
-        self.assertEqual(Decimal(data["gross_revenue"]), Decimal("6000.00"))
+        self.assertEqual(data["sales_rows"][0]["price"], Decimal("3000.00"))
+        self.assertEqual(data["sales_rows"][0]["total"], Decimal("6000.00"))
+        self.assertEqual(Decimal(data["gross_revenue"]), Decimal("9000.00"))
         self.assertEqual(Decimal(data["refunds_total"]), Decimal("3000.00"))
-        self.assertEqual(Decimal(data["net_revenue"]), Decimal("3000.00"))
+        self.assertEqual(Decimal(data["net_revenue"]), Decimal("6000.00"))
+        revenue, _ = get_partner_revenue_and_commission(self.partner)
+        self.assertEqual(Decimal(revenue), Decimal("6000.00"))
 
     def test_sequential_numbering_and_idempotency(self):
         """Сквозная нумерация 1, 2, 3... и повторное создание не даёт дубль."""

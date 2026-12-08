@@ -291,7 +291,7 @@ class RobokassaBulkRefundTests(TestCase):
             organizer=self.user,
             title="Тестовое событие",
             description="Описание",
-            date_time=timezone.now() + timedelta(days=1),
+            date_time=timezone.now() + timedelta(days=2),
             district="",
             metro="",
         )
@@ -385,6 +385,32 @@ class RobokassaBulkRefundTests(TestCase):
         self.assertTrue(all(ticket.is_refunded for ticket in self.order_b.tickets.all()))
         self.assertEqual(Ticket.objects.get(pk=self.ticket_a.pk).available_quantity, 1)
         self.assertEqual(Ticket.objects.get(pk=self.ticket_b.pk).available_quantity, 2)
+
+    @patch(
+        "payment.robokassa.get_refund_status",
+        return_value={"requestId": "refund-unknown", "label": "rejected"},
+    )
+    def test_unknown_refund_status_is_saved_and_not_polled_again(
+        self,
+        mocked_get_refund_status,
+    ):
+        refund = RobokassaRefund.objects.create(
+            order=self.order_a,
+            request_id="refund-unknown",
+            amount="10.00",
+            status="processing",
+        )
+
+        check_robokassa_refunds()
+        check_robokassa_refunds()
+
+        refund.refresh_from_db()
+        self.assertEqual(refund.status, "unknown")
+        self.assertEqual(
+            refund.response_data,
+            {"requestId": "refund-unknown", "label": "rejected"},
+        )
+        mocked_get_refund_status.assert_called_once_with("refund-unknown")
 
     @patch("payment.views.create_refund", return_value={"requestId": "refund-123"})
     def test_refund_uses_purchase_price_after_ticket_price_changes(
@@ -1003,6 +1029,60 @@ class UnpaidRobokassaOrderExpiryTests(TestCase):
             },
         )
         self.assertEqual(robokassa_result(callback).status_code, 409)
+
+    @override_settings(
+        ROBOKASSA_TEST_MODE=False,
+        ROBOKASSA_MERCHANT_LOGIN="test-shop",
+        ROBOKASSA_PASSWORD2="password-two",
+        ROBOKASSA_HASH_ALGORITHM="MD5",
+    )
+    def test_success_callback_wins_over_stale_expiry_state(self):
+        user = get_user_model().objects.create_user(
+            username="race-buyer",
+            email="race@example.com",
+            password="password",
+        )
+        event = Event.objects.create(
+            organizer=user,
+            title="Тестовое событие",
+            description="Описание",
+            date_time=timezone.now() + timedelta(days=1),
+            district="",
+            metro="",
+        )
+        order = self._create_pending_order(event, user, "Гонка callback")
+        expired_at = timezone.now() - timedelta(minutes=16)
+        Order.objects.filter(pk=order.pk).update(created_at=expired_at)
+        RobokassaPayment.objects.filter(pk=order.payment_id).update(
+            created_at=expired_at
+        )
+
+        def success_callback_then_stale_state(invoice_id):
+            signature = hashlib.md5(
+                f"10.00:{invoice_id}:password-two".encode("utf-8")
+            ).hexdigest()
+            callback = RequestFactory().get(
+                "/payment/robokassa/result/",
+                {
+                    "OutSum": "10.00",
+                    "InvId": invoice_id,
+                    "SignatureValue": signature,
+                },
+            )
+            self.assertEqual(robokassa_result(callback).status_code, 200)
+            return 10
+
+        with patch(
+            "payment.robokassa.get_operation_state",
+            side_effect=success_callback_then_stale_state,
+        ):
+            check_unpaid_tickets()
+
+        order.refresh_from_db()
+        payment = RobokassaPayment.objects.get(pk=order.payment_id)
+        self.assertEqual(order.payment_status, "succeeded")
+        self.assertTrue(order.is_paid)
+        self.assertEqual(payment.status, "succeeded")
 
     def _create_pending_order(self, event, user, ticket_name):
         ticket = Ticket.objects.create(

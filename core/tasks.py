@@ -556,7 +556,10 @@ def check_unpaid_tickets():
                     )
                 continue
             if not settings.ROBOKASSA_TEST_MODE:
-                RobokassaPayment.objects.filter(pk=inv_id).update(status="canceled")
+                RobokassaPayment.objects.filter(
+                    pk=inv_id,
+                    status="pending",
+                ).update(status="canceled")
 
         with transaction.atomic():
             order = Order.objects.select_for_update().get(pk=order.pk)
@@ -634,6 +637,11 @@ def check_robokassa_refunds():
                     "[robokassa-refund] Неизвестный статус возврата #%s: %s",
                     refund.pk,
                     state,
+                )
+                refund.status = "unknown"
+                refund.response_data = result
+                refund.save(
+                    update_fields=["status", "response_data", "updated_at"]
                 )
                 continue
             try:

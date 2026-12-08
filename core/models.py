@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from django.contrib.auth.models import AbstractUser
 from django.contrib.postgres.indexes import GinIndex
 from django.db import models
@@ -1560,6 +1562,12 @@ class OrderTicket(models.Model):
     ticket_number = models.PositiveIntegerField(default=1, verbose_name="Номер билета")
     attended = models.BooleanField(default=False, verbose_name="Посетил мероприятие")
     is_refunded = models.BooleanField(default=False, verbose_name="Возвращён")
+
+    @property
+    def purchase_unit_price(self):
+        return (self.order.total_price / self.order.quantity).quantize(
+            Decimal("0.01")
+        )
 
     def __str__(self):
         return f"Заказ #{self.order.id} — Билет #{self.ticket_number}"

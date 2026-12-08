@@ -47,6 +47,19 @@ from decimal import Decimal, InvalidOperation
 logger = logging.getLogger(__name__)
 
 
+def _format_hours(hours):
+    last_two_digits = hours % 100
+    if 11 <= last_two_digits <= 14:
+        unit = "часов"
+    elif hours % 10 == 1:
+        unit = "час"
+    elif hours % 10 in (2, 3, 4):
+        unit = "часа"
+    else:
+        unit = "часов"
+    return f"{hours} {unit}"
+
+
 def _create_robokassa_payment(orders, amount, description, email):
     amount = Decimal(str(amount)).quantize(Decimal("0.01"))
     receipt, order_items = build_receipt(orders)
@@ -1103,7 +1116,8 @@ def refund_ticket(request, order_id, order_ticket_id=None):
                 {
                     "error": (
                         "Срок возврата истёк. Билет можно вернуть не позднее чем за "
-                        f"{order.ticket.event.refund_deadline_hours} часов до начала мероприятия."
+                        f"{_format_hours(order.ticket.event.refund_deadline_hours)} "
+                        "до начала мероприятия."
                     )
                 },
                 status=400,
@@ -1235,8 +1249,8 @@ def refund_ticket(request, order_id, order_ticket_id=None):
                         {
                             "error": (
                                 "Срок возврата истёк. Билет можно вернуть не позднее чем за "
-                                f"{expired_order.ticket.event.refund_deadline_hours} "
-                                "часов до начала мероприятия."
+                                f"{_format_hours(expired_order.ticket.event.refund_deadline_hours)} "
+                                "до начала мероприятия."
                             )
                         },
                         status=400,

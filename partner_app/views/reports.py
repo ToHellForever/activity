@@ -1,6 +1,7 @@
 """Отчёты, список участников и экспорт."""
 import json
 import logging
+from decimal import Decimal
 from datetime import datetime
 
 from django.shortcuts import render, redirect, get_object_or_404
@@ -49,14 +50,17 @@ def reports(request):
         is_refunded=True,
     ).exclude(
         order__payment_status__in=["canceled", "refunded"]  # чтобы не дублировать
-    )
+    ).select_related("order")
 
     refunded_order_tickets_count = refunded_order_tickets.count()
 
     # Сумма возвратов по отдельным билетам
-    refunded_order_tickets_sum = (
-        refunded_order_tickets
-        .aggregate(total=Sum("order__ticket__price"))["total"] or 0
+    refunded_order_tickets_sum = sum(
+        (
+            order_ticket.purchase_unit_price
+            for order_ticket in refunded_order_tickets.iterator()
+        ),
+        Decimal("0.00"),
     )
 
     # Итоговые цифры возвратов (заказы + отдельные билеты)

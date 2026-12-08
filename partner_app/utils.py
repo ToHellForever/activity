@@ -412,36 +412,48 @@ def collect_agent_report_data(partner, year, month):
     sold_orders = orders.exclude(payment_status__in=["canceled", "refunded"])
 
     # Поштучно возвращённые билеты в оплаченных (не возвращённых) заказах
-    partial_refunds = OrderTicket.objects.filter(
+    partial_refunds = list(OrderTicket.objects.filter(
         order__in=sold_orders,
         is_refunded=True,
-    ).select_related("order__ticket")
+    ).select_related("order__ticket"))
 
-    # quantity по категориям: продано минус поштучные возвраты
-    partial_by_ticket = {}
+    partial_by_order = {}
     for ot in partial_refunds:
-        partial_by_ticket[ot.order.ticket_id] = (
-            partial_by_ticket.get(ot.order.ticket_id, 0) + 1
+        refunded = partial_by_order.setdefault(
+            ot.order_id,
+            {"quantity": 0, "amount": Decimal("0.00")},
         )
+        refunded["quantity"] += 1
+        refunded["amount"] += ot.purchase_unit_price
 
     sales_rows = []
-    sales_agg = (
-        sold_orders.values("ticket__id", "ticket__name", "ticket__price")
-        .annotate(qty=Sum("quantity"), total=Sum("total_price"))
-        .order_by("ticket__name")
-    )
-    for row in sales_agg:
-        qty = row["qty"] - partial_by_ticket.get(row["ticket__id"], 0)
-        if qty <= 0:
-            continue
-        sales_rows.append(
-            {
-                "name": row["ticket__name"],
-                "quantity": qty,
-                "price": row["ticket__price"],
-                "total": row["ticket__price"] * qty,
-            }
+    sales_by_ticket = {}
+    for order in sold_orders.select_related("ticket"):
+        refunded = partial_by_order.get(
+            order.pk,
+            {"quantity": 0, "amount": Decimal("0.00")},
         )
+        quantity = order.quantity - refunded["quantity"]
+        total = order.total_price - refunded["amount"]
+        if quantity <= 0:
+            continue
+        row = sales_by_ticket.setdefault(
+            order.ticket_id,
+            {
+                "name": order.ticket.name,
+                "quantity": 0,
+                "total": Decimal("0.00"),
+            },
+        )
+        row["quantity"] += quantity
+        row["total"] += total
+    for row in sorted(sales_by_ticket.values(), key=lambda item: item["name"]):
+        sales_rows.append({
+            "name": row["name"],
+            "quantity": row["quantity"],
+            "price": row["total"] / row["quantity"],
+            "total": row["total"],
+        })
 
     # --- 2. Возвращено билетов (возвраты) ---
     refund_rows = []
@@ -451,8 +463,8 @@ def collect_agent_report_data(partner, year, month):
             {
                 "name": order.ticket.name,
                 "quantity": order.quantity,
-                "price": order.ticket.price,
-                "total": order.ticket.price * order.quantity,
+                "price": order.total_price / order.quantity,
+                "total": order.total_price,
                 "date": order.created_at.strftime("%d.%m.%y"),
             }
         )
@@ -462,14 +474,17 @@ def collect_agent_report_data(partner, year, month):
             {
                 "name": ot.order.ticket.name,
                 "quantity": 1,
-                "price": ot.order.ticket.price,
-                "total": ot.order.ticket.price,
+                "price": ot.purchase_unit_price,
+                "total": ot.purchase_unit_price,
                 "date": ot.order.created_at.strftime("%d.%m.%y"),
             }
         )
 
     # --- 3. Финансовый итог расчёта ---
-    gross_revenue = sum((r["total"] for r in sales_rows), Decimal("0"))
+    gross_revenue = sum(
+        (order.total_price for order in orders),
+        Decimal("0.00"),
+    )
     refunds_total = sum((r["total"] for r in refund_rows), Decimal("0"))
     net_revenue = gross_revenue - refunds_total
     fee_percent = Decimal(str(settings.AGENT_FEE_PERCENT))

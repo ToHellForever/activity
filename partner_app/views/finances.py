@@ -1,4 +1,6 @@
 """Финансы партнёра: выручка, комиссия, выплаты, реквизиты."""
+from decimal import Decimal
+
 from django.shortcuts import render, redirect
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -45,22 +47,22 @@ def get_partner_revenue_and_commission(user):
         order__ticket__event__organizer=user,
         order__is_paid=True,
         is_refunded=True,
-    ).exclude(order__payment_status="refunded")
-
-    refunded_sum = (
-        refunded_tickets.aggregate(
-            total=Sum("order__ticket__price"),
-            commission=Sum(
-                ExpressionWrapper(
-                    F("order__ticket__price")
-                    * (F("order__ticket__event__commission_rate") / 100),
-                    output_field=DecimalField(),
-                )
-            ),
-        )
+    ).exclude(order__payment_status="refunded").select_related(
+        "order__ticket__event"
     )
-    total_revenue = total_revenue - (refunded_sum["total"] or 0)
-    commission_sum = commission_sum - (refunded_sum["commission"] or 0)
+
+    refunded_sum = Decimal("0.00")
+    refunded_commission = Decimal("0.00")
+    for order_ticket in refunded_tickets.iterator():
+        purchase_price = order_ticket.purchase_unit_price
+        refunded_sum += purchase_price
+        refunded_commission += (
+            purchase_price
+            * Decimal(str(order_ticket.order.ticket.event.commission_rate))
+            / Decimal("100")
+        )
+    total_revenue -= refunded_sum
+    commission_sum -= refunded_commission
 
     if total_revenue < 0:
         total_revenue = 0
