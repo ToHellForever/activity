@@ -44,8 +44,13 @@ EMAIL_PREFIX = f"test_race_{uuid.uuid4().hex[:8]}"
 
 
 def get_csrf_token(session, event_id):
-    """Получает CSRF токен от сервера (не нужен, так как отключили middleware)."""
-    return None
+    """Получает CSRF-токен со страницы мероприятия."""
+    response = session.get(f"{BASE_URL}/events/{event_id}/", timeout=30)
+    response.raise_for_status()
+    token = session.cookies.get("csrftoken")
+    if not token:
+        raise RuntimeError("Сервер не выдал CSRF-токен для проверки покупки.")
+    return token
 
 # ============================================================
 # ИНИЦИАЛИЗАЦИЯ DJANGO
@@ -54,11 +59,6 @@ def get_csrf_token(session, event_id):
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "activity.settings")
 import django
 django.setup()
-
-# Отключаем CSRF проверку для тестового скрипта
-from django.conf import settings
-if 'django.middleware.csrf.CsrfViewMiddleware' in settings.MIDDLEWARE:
-    settings.MIDDLEWARE = [m for m in settings.MIDDLEWARE if m != 'django.middleware.csrf.CsrfViewMiddleware']
 
 from core.models import Event, Ticket, Order
 from core.models import CustomUser
@@ -151,7 +151,7 @@ def get_available_tickets(ticket):
     return max(0, ticket.available_quantity - sold)
 
 
-def simulate_purchase(user_id, event_id, ticket_id, session):
+def simulate_purchase(user_id, event_id, ticket_id, csrf_token):
     """
     Имитирует покупку билета одним пользователем.
     """
@@ -174,11 +174,13 @@ def simulate_purchase(user_id, event_id, ticket_id, session):
         start_time = time.time()
         headers = {
             "Content-Type": "application/json",
+            "X-CSRFToken": csrf_token,
         }
-        response = session.post(
+        response = requests.post(
             url,
             json=data,
             headers=headers,
+            cookies={"csrftoken": csrf_token},
             timeout=30
         )
         elapsed = time.time() - start_time
@@ -247,9 +249,10 @@ def run_race_test():
     ticket.refresh_from_db()
     print(f"\n  [OK] Заказы сброшены")
     
-    # Создаём сессию
+    # Получаем CSRF-токен, как это делает браузер перед отправкой формы.
     session = requests.Session()
-    print(f"  [*] Сессия создана (CSRF отключен)")
+    csrf_token = get_csrf_token(session, event.id)
+    print("  [*] CSRF-токен получен")
     
     # Запускаем одновременные запросы
     print(f"\n  Запускаем {NUM_USERS} одновременных запросов...")
@@ -260,7 +263,9 @@ def run_race_test():
     
     with ThreadPoolExecutor(max_workers=NUM_USERS) as executor:
         futures = {
-            executor.submit(simulate_purchase, uid, event.id, ticket.id, session): uid
+            executor.submit(
+                simulate_purchase, uid, event.id, ticket.id, csrf_token
+            ): uid
             for uid in range(1, NUM_USERS + 1)
         }
         

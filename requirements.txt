@@ -56,7 +56,7 @@ packaging==26.0
 pandas==3.0.2
 pilkit==3.0
 pillow==11.3.0
-prolog==0.1.12
+proglog==0.1.12
 prompt_toolkit==3.0.52
 psycopg2-binary==2.9.11
 pycodestyle==2.14.0

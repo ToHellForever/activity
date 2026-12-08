@@ -2,6 +2,7 @@
 Тесты для функционала водяных знаков.
 """
 
+import json
 import os
 import re
 import tempfile
@@ -782,15 +783,16 @@ class AdminCrudRegressionTestCase(TestCase):
         response = admin_obj.check_partner_subscription_view(request)
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["current_active_events"], 1)
-        self.assertTrue(response.json()["can_create"])
+        response_data = json.loads(response.content)
+        self.assertEqual(response_data["current_active_events"], 1)
+        self.assertTrue(response_data["can_create"])
 
         create_request = self.factory.get(
             "/admin/core/event/check-partner-subscription/",
             {"partner_id": self.partner.pk},
         )
         create_response = admin_obj.check_partner_subscription_view(create_request)
-        self.assertFalse(create_response.json()["can_create"])
+        self.assertFalse(json.loads(create_response.content)["can_create"])
 
     def test_reject_payout_action_saves_admin_comment(self):
         details = PayoutDetails.objects.create(

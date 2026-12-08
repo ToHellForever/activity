@@ -3,10 +3,12 @@ from tempfile import TemporaryDirectory
 
 from django.contrib.admin.sites import AdminSite
 from django.contrib.auth import get_user_model
+from django.core.files.storage import FileSystemStorage
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
+from unittest.mock import patch
 
 from core.admin import FAQCategoryAdmin, PartnerAgreementAdmin
 from core.models import (
@@ -64,6 +66,13 @@ class FAQCategoryIconTests(TestCase):
         self.settings_override.enable()
         self.addCleanup(self.settings_override.disable)
         self.addCleanup(self.media_directory.cleanup)
+        self.storage_patch = patch.object(
+            FAQCategory._meta.get_field("icon"),
+            "storage",
+            FileSystemStorage(location=self.media_directory.name),
+        )
+        self.storage_patch.start()
+        self.addCleanup(self.storage_patch.stop)
 
     def _icon(self, name, contents=b"<svg></svg>"):
         return SimpleUploadedFile(name, contents, content_type="image/svg+xml")
@@ -131,6 +140,13 @@ class PartnerAgreementStorageTests(TestCase):
         self.settings_override.enable()
         self.addCleanup(self.settings_override.disable)
         self.addCleanup(self.media_directory.cleanup)
+        self.storage_patch = patch.object(
+            PartnerAgreement._meta.get_field("file"),
+            "storage",
+            FileSystemStorage(location=self.media_directory.name),
+        )
+        self.storage_patch.start()
+        self.addCleanup(self.storage_patch.stop)
 
     def _upload(self, filename, contents):
         return SimpleUploadedFile(filename, contents)

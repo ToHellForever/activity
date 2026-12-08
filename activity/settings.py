@@ -12,7 +12,7 @@ load_dotenv(os.path.join(BASE_DIR, ".env"), encoding="utf-8-sig")
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.getenv("SECRET_KEY")
+SECRET_KEY = os.getenv("SECRET_KEY", "")
 YANDEX_MAPS_API_KEY = os.getenv("YANDEX_MAPS_API_KEY")
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.getenv("DEBUG_MODE", "False").lower() in ("1", "true", "yes")
@@ -28,7 +28,6 @@ ALLOWED_HOSTS = [
     # Punycode-версии кириллических доменов — браузер присылает Host в ASCII
     "xn--80aabyec7f7a.xn--p1ai",
     "xn--80aabqjfd1bzb5a9b.xn--p1ai",
-    "spencer-cotton-enlarge-headers.trycloudflare.com",
 ]
 CSRF_TRUSTED_ORIGINS = [
     "http://localhost",
@@ -49,6 +48,10 @@ CSRF_TRUSTED_ORIGINS = [
     "http://xn--80aabyec7f7a.xn--p1ai",
     "http://xn--80aabqjfd1bzb5a9b.xn--p1ai",
 ]
+if not DEBUG:
+    CSRF_TRUSTED_ORIGINS = [
+        origin for origin in CSRF_TRUSTED_ORIGINS if origin.startswith("https://")
+    ]
 # URL сайта для генерации QR-кодов
 SITE_URL = os.getenv("SITE_URL", "https://bizafisha.ru")
 
@@ -116,11 +119,11 @@ WSGI_APPLICATION = "activity.wsgi.application"
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
-        "NAME": "activity_db",
-        "USER": "postgres",
+        "NAME": os.getenv("DB_NAME", "activity_db"),
+        "USER": os.getenv("DB_USER", "postgres"),
         "PASSWORD": os.getenv("DB_PASSWORD"),
-        "HOST": "localhost",
-        "PORT": "5432",
+        "HOST": os.getenv("DB_HOST", "localhost"),
+        "PORT": os.getenv("DB_PORT", "5432"),
     }
 }
 
@@ -215,6 +218,13 @@ else:
     # Для локального режима тоже создаем медиа-директорию
     MEDIA_ROOT = os.path.join(BASE_DIR, "media")
 
+STORAGES = {
+    "default": {"BACKEND": DEFAULT_FILE_STORAGE},
+    "staticfiles": {
+        "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+    },
+}
+
 CELERY_BROKER_URL = "redis://localhost:6379/0"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
@@ -234,7 +244,11 @@ if EMAIL_BACKEND == "django.core.mail.backends.smtp.EmailBackend":
 # smtplib пишет полную SMTP-переписку (команды и ответы сервера, включая
 # тексты ошибок 550) на уровне DEBUG в свой логгер — подключаем его к
 # файлу, чтобы видеть точную причину отказа доставки.
-SMTP_DEBUG = os.getenv("SMTP_DEBUG", "True") == "True"
+SMTP_DEBUG = DEBUG and os.getenv("SMTP_DEBUG", "True").lower() in (
+    "1",
+    "true",
+    "yes",
+)
 EMAIL_HOST = os.getenv("EMAIL_HOST", "smtp.yandex.ru")
 EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
 EMAIL_USE_TLS = os.getenv("EMAIL_USE_TLS", "True") == "True"
@@ -432,6 +446,7 @@ LANGUAGE_CODE = "ru-ru"
 from django.core.exceptions import ImproperlyConfigured
 
 REQUIRED_ENV_VARS = {
+    "SECRET_KEY": SECRET_KEY,
     "EMAIL_HOST": EMAIL_HOST,
     "EMAIL_HOST_USER": EMAIL_HOST_USER,
     "EMAIL_HOST_PASSWORD": EMAIL_HOST_PASSWORD,
@@ -439,20 +454,35 @@ REQUIRED_ENV_VARS = {
 }
 if not DEBUG:
     if ROBOKASSA_TEST_MODE:
+        raise ImproperlyConfigured(
+            "ROBOKASSA_TEST_MODE должен быть False в production."
+        )
+
+    REQUIRED_ENV_VARS["DB_PASSWORD"] = os.getenv("DB_PASSWORD")
+    REQUIRED_ENV_VARS.update({
+        "ROBOKASSA_MERCHANT_LOGIN": ROBOKASSA_MERCHANT_LOGIN,
+        "ROBOKASSA_PASSWORD1": ROBOKASSA_PASSWORD1,
+        "ROBOKASSA_PASSWORD2": ROBOKASSA_PASSWORD2,
+        "ROBOKASSA_PASSWORD3": ROBOKASSA_PASSWORD3,
+    })
+    if USE_YANDEX_CLOUD:
         REQUIRED_ENV_VARS.update({
-            "ROBOKASSA_TEST_MERCHANT_LOGIN": ROBOKASSA_TEST_MERCHANT_LOGIN,
-            "ROBOKASSA_TEST_PASSWORD1": ROBOKASSA_TEST_PASSWORD1,
-            "ROBOKASSA_TEST_PASSWORD2": ROBOKASSA_TEST_PASSWORD2,
+            "YANDEX_CLOUD_ACCESS_KEY_ID": AWS_ACCESS_KEY_ID,
+            "YANDEX_CLOUD_SECRET_ACCESS_KEY": AWS_SECRET_ACCESS_KEY,
+            "YANDEX_CLOUD_BUCKET_NAME": AWS_STORAGE_BUCKET_NAME,
         })
-    else:
+    if ATOL_ENABLED:
         REQUIRED_ENV_VARS.update({
-            "ROBOKASSA_MERCHANT_LOGIN": ROBOKASSA_MERCHANT_LOGIN,
-            "ROBOKASSA_PASSWORD1": ROBOKASSA_PASSWORD1,
-            "ROBOKASSA_PASSWORD2": ROBOKASSA_PASSWORD2,
+            "ATOL_GROUP_CODE": ATOL_GROUP_CODE,
+            "ATOL_LOGIN": ATOL_LOGIN,
+            "ATOL_PASSWORD": ATOL_PASSWORD,
+            "ATOL_INN": ATOL_INN,
+            "ATOL_PAYMENT_ADDRESS": ATOL_PAYMENT_ADDRESS,
+            "ATOL_COMPANY_EMAIL": ATOL_COMPANY_EMAIL,
         })
 
 for var, value in REQUIRED_ENV_VARS.items():
-    if not value:
+    if not value or value.startswith("your-") or value == "change-me":
         raise ImproperlyConfigured(
             f"Отсутствует обязательная переменная окружения '{var}'. "
             f"Скопируйте .env.example в .env и заполните данные."

@@ -29,6 +29,7 @@ class VenueAdditionRequestTests(TestCase):
 			"applicant_phone": "+79996052164",
 			"applicant_email": "ivan@example.com",
 			"comment": "Площадка для деловых мероприятий",
+			"personal_data_consent": "on",
 		}
 
 	def test_form_accepts_valid_data_and_normalizes_phone(self):

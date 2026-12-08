@@ -1553,6 +1553,19 @@ class Order(models.Model):
         ]
 
 
+class LegacyYooKassaPaymentData(models.Model):
+    """Архив старых реквизитов YooKassa, сохранённых до перехода на Robokassa."""
+
+    order_id = models.PositiveBigIntegerField(unique=True)
+    payment_id = models.CharField(max_length=255, blank=True, null=True)
+    payment_data = models.JSONField(blank=True, null=True)
+    archived_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Архивные данные платежа YooKassa"
+        verbose_name_plural = "Архивные данные платежей YooKassa"
+
+
 class OrderTicket(models.Model):
     """Модель для отдельного билета в заказе."""
 
