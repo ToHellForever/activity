@@ -7,10 +7,10 @@
         {% endif %}
         {% if venue.has_real_image %}
         <div class="photo-frame card-image-frame" style="--photo-background: url('{{ venue.primary_image_url }}')">
-            <img src="{{ venue.primary_image_url }}" class="card-img-top" alt="{{ venue.title }}">
+            <img src="{{ venue.primary_image_url }}" class="card-img-top" alt="{{ venue.title }}" loading="lazy">
         </div>
         {% else %}
-        <img src="/media/icon/logo.svg" class="card-img-top card-logo-placeholder" alt="">
+        <img src="/media/icon/logo.svg" class="card-img-top card-logo-placeholder" alt="" loading="lazy">
         {% endif %}
 <div class="card-body">
     <h5 class="card-title">{{ venue.title }}</h5>

@@ -89,9 +89,9 @@
                              <div class="card partner-event-card">
                                  <div class="partner-card-image">
                                      {% if item.event.has_real_image %}
-                                     <img src="{{ item.event.primary_image_url }}" class="card-img-top" alt="{{ item.event.title }}">
+                                     <img src="{{ item.event.primary_image_url }}" class="card-img-top" alt="{{ item.event.title }}" loading="lazy">
                                      {% else %}
-                                     <img src="/media/icon/logo.svg" class="card-img-top card-logo-placeholder" alt="">
+                                     <img src="/media/icon/logo.svg" class="card-img-top card-logo-placeholder" alt="" loading="lazy">
                                      {% endif %}
                                     {% if item.event.status == 'on_moderation' %}
                                     <button type="button" class="card-edit-btn card-edit-btn--disabled"
@@ -224,9 +224,9 @@
                             <div class="card partner-event-card">
                                 <div class="partner-card-image">
                                     {% if item.event.has_real_image %}
-                                    <img src="{{ item.event.primary_image_url }}" class="card-img-top" alt="{{ item.event.title }}">
+                                    <img src="{{ item.event.primary_image_url }}" class="card-img-top" alt="{{ item.event.title }}" loading="lazy">
                                     {% else %}
-                                    <img src="/media/icon/logo.svg" class="card-img-top card-logo-placeholder" alt="">
+                                    <img src="/media/icon/logo.svg" class="card-img-top card-logo-placeholder" alt="" loading="lazy">
                                     {% endif %}
                                     <label class="card-check">
                                         <input type="checkbox" name="event_ids"

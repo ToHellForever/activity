@@ -269,10 +269,10 @@
                     {% endif %}
                     {% if other_venue.has_real_image %}
                     <div class="photo-frame venue-card-image-frame" style="--photo-background: url('{{ other_venue.primary_image_url }}')">
-                        <img src="{{ other_venue.primary_image_url }}" class="venue-card-image" alt="{{ other_venue.title }}">
+                        <img src="{{ other_venue.primary_image_url }}" class="venue-card-image" alt="{{ other_venue.title }}" loading="lazy">
                     </div>
                     {% else %}
-                    <img src="/media/icon/logo.svg" class="venue-card-image card-logo-placeholder" alt="">
+                    <img src="/media/icon/logo.svg" class="venue-card-image card-logo-placeholder" alt="" loading="lazy">
                     {% endif %}
                     <div class="venue-card-body">
                         <h5 class="venue-card-title">{{ other_venue.title }}</h5>
@@ -311,10 +311,10 @@
                     {% endif %}
                     {% if other_venue.has_real_image %}
                     <div class="photo-frame venue-card-image-frame" style="--photo-background: url('{{ other_venue.primary_image_url }}')">
-                        <img src="{{ other_venue.primary_image_url }}" class="venue-card-image" alt="{{ other_venue.title }}">
+                        <img src="{{ other_venue.primary_image_url }}" class="venue-card-image" alt="{{ other_venue.title }}" loading="lazy">
                     </div>
                     {% else %}
-                    <img src="/media/icon/logo.svg" class="venue-card-image card-logo-placeholder" alt="">
+                    <img src="/media/icon/logo.svg" class="venue-card-image card-logo-placeholder" alt="" loading="lazy">
                     {% endif %}
                     <div class="venue-card-body">
                         <h5 class="venue-card-title">{{ other_venue.title }}</h5>
@@ -353,10 +353,10 @@
                     {% endif %}
                     {% if other_venue.has_real_image %}
                     <div class="photo-frame venue-card-image-frame" style="--photo-background: url('{{ other_venue.primary_image_url }}')">
-                        <img src="{{ other_venue.primary_image_url }}" class="venue-card-image" alt="{{ other_venue.title }}">
+                        <img src="{{ other_venue.primary_image_url }}" class="venue-card-image" alt="{{ other_venue.title }}" loading="lazy">
                     </div>
                     {% else %}
-                    <img src="/media/icon/logo.svg" class="venue-card-image card-logo-placeholder" alt="">
+                    <img src="/media/icon/logo.svg" class="venue-card-image card-logo-placeholder" alt="" loading="lazy">
                     {% endif %}
                     <div class="venue-card-body">
                         <h5 class="venue-card-title">{{ other_venue.title }}</h5>

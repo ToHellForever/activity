@@ -363,17 +363,17 @@
             <div class="card">
                 {% if ev.has_real_image %}
                 <div class="photo-frame card-image-frame" style="--photo-background: url('{{ ev.primary_image_url }}')">
-                    <img src="{{ ev.primary_image_url }}" class="card-img-top" alt="{{ ev.title }}">
+                    <img src="{{ ev.primary_image_url }}" class="card-img-top" alt="{{ ev.title }}" loading="lazy">
                     {% include 'events/_event_favorite_button.html' with favorite_event=ev %}
                 </div>
                 {% elif ev.images.all.0.image_url %}
                 <div class="photo-frame card-image-frame" style="--photo-background: url('{{ ev.images.all.0.image_url }}')">
-                    <img src="{{ ev.images.all.0.image_url }}" class="card-img-top" alt="{{ ev.title }}">
+                    <img src="{{ ev.images.all.0.image_url }}" class="card-img-top" alt="{{ ev.title }}" loading="lazy">
                     {% include 'events/_event_favorite_button.html' with favorite_event=ev %}
                 </div>
                 {% else %}
                 <div class="event-card-image-container">
-                    <img src="/media/icon/logo.svg" class="card-img-top card-logo-placeholder" alt="">
+                    <img src="/media/icon/logo.svg" class="card-img-top card-logo-placeholder" alt="" loading="lazy">
                     {% include 'events/_event_favorite_button.html' with favorite_event=ev %}
                 </div>
                 {% endif %}
@@ -407,17 +407,17 @@
             <div class="card">
                 {% if ev.has_real_image %}
                 <div class="photo-frame card-image-frame" style="--photo-background: url('{{ ev.primary_image_url }}')">
-                    <img src="{{ ev.primary_image_url }}" class="card-img-top" alt="{{ ev.title }}">
+                    <img src="{{ ev.primary_image_url }}" class="card-img-top" alt="{{ ev.title }}" loading="lazy">
                     {% include 'events/_event_favorite_button.html' with favorite_event=ev %}
                 </div>
                 {% elif ev.images.all.0.image_url %}
                 <div class="photo-frame card-image-frame" style="--photo-background: url('{{ ev.images.all.0.image_url }}')">
-                    <img src="{{ ev.images.all.0.image_url }}" class="card-img-top" alt="{{ ev.title }}">
+                    <img src="{{ ev.images.all.0.image_url }}" class="card-img-top" alt="{{ ev.title }}" loading="lazy">
                     {% include 'events/_event_favorite_button.html' with favorite_event=ev %}
                 </div>
                 {% else %}
                 <div class="event-card-image-container">
-                    <img src="/media/icon/logo.svg" class="card-img-top card-logo-placeholder" alt="">
+                    <img src="/media/icon/logo.svg" class="card-img-top card-logo-placeholder" alt="" loading="lazy">
                     {% include 'events/_event_favorite_button.html' with favorite_event=ev %}
                 </div>
                 {% endif %}
@@ -450,17 +450,17 @@
             <div class="card">
                 {% if ev.has_real_image %}
                 <div class="photo-frame card-image-frame" style="--photo-background: url('{{ ev.primary_image_url }}')">
-                    <img src="{{ ev.primary_image_url }}" class="card-img-top" alt="{{ ev.title }}">
+                    <img src="{{ ev.primary_image_url }}" class="card-img-top" alt="{{ ev.title }}" loading="lazy">
                     {% include 'events/_event_favorite_button.html' with favorite_event=ev %}
                 </div>
                 {% elif ev.images.all.0.image_url %}
                 <div class="photo-frame card-image-frame" style="--photo-background: url('{{ ev.images.all.0.image_url }}')">
-                    <img src="{{ ev.images.all.0.image_url }}" class="card-img-top" alt="{{ ev.title }}">
+                    <img src="{{ ev.images.all.0.image_url }}" class="card-img-top" alt="{{ ev.title }}" loading="lazy">
                     {% include 'events/_event_favorite_button.html' with favorite_event=ev %}
                 </div>
                 {% else %}
                 <div class="event-card-image-container">
-                    <img src="/media/icon/logo.svg" class="card-img-top card-logo-placeholder" alt="">
+                    <img src="/media/icon/logo.svg" class="card-img-top card-logo-placeholder" alt="" loading="lazy">
                     {% include 'events/_event_favorite_button.html' with favorite_event=ev %}
                 </div>
                 {% endif %}
